@@ -41,7 +41,7 @@ import {
   type Basics,
 } from './test-datasource';
 
-const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {} } as unknown as EventsGateway;
+const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {}, emitAdjustmentsChanged() {} } as unknown as EventsGateway;
 const noopCache = { delPattern: async () => {} } as unknown as CacheService;
 
 let ds: DataSource;
@@ -345,5 +345,44 @@ describe('findAll — el motivo llega al frontend en vez de un 403 sorpresa', ()
 
     const { data } = await service.findAll({}, null, { userId: admin.id, role: 'ADMIN' });
     expect(data.find((r) => r.id === requestId)!.approvalBlockedReason).toBeNull();
+  });
+});
+
+describe('contador de la campana: pendientes que el usuario puede aprobar', () => {
+  it('cuenta las de otros y deja afuera las propias cuando hay otro aprobador', async () => {
+    const manager = await crearUsuario('manager.uno', 'MANAGER');
+    await grantWarehouse(ds, base.warehouse.id, manager.id);
+    const admin = await crearUsuario('admin.uno', 'ADMIN');
+
+    await solicitudPendiente(manager);
+    await solicitudPendiente(manager);
+    await solicitudPendiente(admin);
+
+    // El manager ve la del admin, no las dos suyas: esas no las puede aprobar.
+    expect(await service.pendingForApprover([base.warehouse.id], { userId: manager.id, role: 'MANAGER' }))
+      .toEqual({ count: 1 });
+    // Y el admin, al revés.
+    expect(await service.pendingForApprover(null, { userId: admin.id, role: 'ADMIN' }))
+      .toEqual({ count: 2 });
+  });
+
+  it('si es el único aprobador, cuenta también las propias', async () => {
+    const admin = await crearUsuario('admin.solo', 'ADMIN');
+    await solicitudPendiente(admin);
+
+    expect(await service.pendingForApprover(null, { userId: admin.id, role: 'ADMIN' }))
+      .toEqual({ count: 1 });
+  });
+
+  it('una aprobada ya no cuenta', async () => {
+    const manager = await crearUsuario('manager.uno', 'MANAGER');
+    await grantWarehouse(ds, base.warehouse.id, manager.id);
+    const admin = await crearUsuario('admin.uno', 'ADMIN');
+    const requestId = await solicitudPendiente(manager);
+
+    await service.approve(requestId, admin.id, 'ADMIN');
+
+    expect(await service.pendingForApprover(null, { userId: admin.id, role: 'ADMIN' }))
+      .toEqual({ count: 0 });
   });
 });

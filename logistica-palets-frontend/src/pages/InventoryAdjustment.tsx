@@ -10,7 +10,7 @@ import SurplusAllocationPicker, { type SurplusDestination } from "../components/
 import ShortageAllocationTable from "../components/adjustments/ShortageAllocationTable";
 import { autoDistributeShortage, autoDistributeSurplus, type CandidatePallet } from "../components/adjustments/allocation";
 import ShortageModePicker, { type ShortageMode } from "../components/adjustments/ShortageModePicker";
-import AdjustmentLinesDetail from "../components/adjustments/AdjustmentLinesDetail";
+import AdjustmentRequestCard from "../components/adjustments/AdjustmentRequestCard";
 import { buildDistributedLine, buildNewPalletSurplusLine } from "./adjustmentLines";
 import AdjustmentSummary from "../components/adjustments/AdjustmentSummary";
 import type { Product } from "../api/products";
@@ -19,7 +19,6 @@ import { listLocations } from "../api/locations";
 import { useActiveWarehouseId } from "../contexts/WarehouseContext";
 import { generateSapLot, fefoLots } from "../api/lots";
 import type { LotPallet } from "../api/pallets";
-import { formatDateOnly } from "../utils/dateFormat";
 import { distributeQty, fmtQty, parseQtyInput, quantitiesEqual, quantityDelta, roundQty, sumQuantities } from "../utils/quantity";
 import QuantityInput from "../design-system/QuantityInput";
 import {
@@ -30,7 +29,6 @@ import {
   cancelAdjustment,
   getAdjustments,
   ADJUSTMENT_REASON_OPTIONS,
-  type AdjustmentRequest,
   type AdjustmentType,
   type AdjustmentStatus,
   type CreateAdjustmentLinePayload,
@@ -40,6 +38,8 @@ import { getFriendlyApiError } from "../utils/apiError";
 import { claveDerivada, useClaveIdempotencia } from "../api/idempotency";
 import { useAuth } from "../auth/AuthContext";
 import { can } from "../auth/permissions";
+import { Paginador } from "../components/Paginador";
+import { usePaginaPorFiltros } from "../utils/usePaginaPorFiltros";
 import type { Bucket, CartLine, CartLineEditState, LotGroup } from "./adjustmentCart";
 
 // ── Tipos locales ────────────────────────────────────────────────────────────
@@ -62,23 +62,14 @@ function locationWarehouseId(loc: { warehouseId?: string; warehouse?: { id: stri
 let _ck = 0;
 
 
-const STATUS_LABEL: Record<string, string> = {
-  BORRADOR: "Borrador",
-  PENDIENTE_APROBACION: "Pendiente aprobación",
-  APROBADO: "Aprobado",
-  RECHAZADO: "Rechazado",
-};
-const STATUS_COLOR: Record<string, string> = {
-  BORRADOR: "var(--muted)",
-  PENDIENTE_APROBACION: "var(--warning)",
-  APROBADO: "var(--success)",
-  RECHAZADO: "var(--danger)",
-};
-
 // ── Componente principal ─────────────────────────────────────────────────────
 type MovementNav = "ENTRY" | "EXIT" | "TRANSFER" | "ADJUSTMENT_IN" | "ADJUSTMENT_OUT" | "INVENTORY_ADJUSTMENT";
 
-export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange?: (t: MovementNav) => void } = {}) {
+export default function InventoryAdjustmentPage({ onTypeChange, abrirPendientes }: {
+  onTypeChange?: (t: MovementNav) => void;
+  /** Cambia con cada clic en la campana del encabezado: abre Solicitudes → pendientes. */
+  abrirPendientes?: string | null;
+} = {}) {
   const { toast } = useToast();
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -124,6 +115,22 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
   const [filterType, setFilterType] = useState<"" | AdjustmentType>("");
   const [filterStatus, setFilterStatus] = useState<string>("");
 
+  /*
+   * El formulario y el historial de solicitudes van en pestañas separadas. En
+   * la misma página, el listado (aprobadas, rechazadas, pendientes) crecía
+   * debajo del formulario hasta tapar lo que se estaba cargando.
+   */
+  const [vista, setVista] = useState<"nueva" | "solicitudes">("nueva");
+  function verPendientes() {
+    setFilterStatus("PENDIENTE_APROBACION");
+    setVista("solicitudes");
+  }
+  const [pendientesAtendido, setPendientesAtendido] = useState<string | null>(null);
+  if (abrirPendientes && abrirPendientes !== pendientesAtendido) {
+    setPendientesAtendido(abrirPendientes);
+    verPendientes();
+  }
+
   const warehousesQ = useQuery({ queryKey: ["warehouses"], queryFn: listWarehouses });
   // Ubicaciones del depósito activo: un ajuste nunca puede apuntar a un sector de otro depósito.
   const activeWarehouseId = useActiveWarehouseId();
@@ -135,15 +142,20 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
   // El backend ya soportaba filtrar por depósito (`AdjustmentQueryDto.warehouseId`);
   // acá nunca se lo mandábamos, así que la lista mezclaba ajustes de todos los
   // depósitos del alcance del usuario en vez de solo el activo.
+  // De a 20 con paginación: cambiar un filtro o de depósito vuelve a la página 1.
+  const [listPage, setListPage] = usePaginaPorFiltros([filterType, filterStatus, activeWarehouseId]);
   const listQ = useQuery({
-    queryKey: ["adjustments", filterType, filterStatus, activeWarehouseId],
+    queryKey: ["adjustments", filterType, filterStatus, activeWarehouseId, listPage],
     queryFn: () => getAdjustments({
       type: (filterType || undefined) as AdjustmentType | undefined,
       status: (filterStatus || undefined) as AdjustmentStatus | undefined,
-      limit: 60,
+      page: listPage,
+      limit: 20,
       warehouseId: activeWarehouseId,
     }),
-    enabled: !!activeWarehouseId,
+    // Solo se pide cuando se mira la pestaña.
+    enabled: !!activeWarehouseId && vista === "solicitudes",
+    placeholderData: (prev) => prev,
   });
   const adjustments = listQ.data?.data ?? [];
   const logAdj = adjustments.find((a) => a.id === logAdjId);
@@ -687,9 +699,11 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
           </p>
         </div>
         {userCanApprove && pendingCount > 0 && (
-          <div style={{ background: "var(--warning)", color: "#000", fontWeight: 700, fontSize: 13, padding: "6px 14px", borderRadius: 8 }}>
-            ⚠ {pendingCount} solicitud{pendingCount !== 1 ? "es" : ""} pendiente{pendingCount !== 1 ? "s" : ""} de aprobación
-          </div>
+          <button type="button" onClick={verPendientes}
+            title="Ver las solicitudes pendientes"
+            style={{ background: "var(--warning)", color: "#000", fontWeight: 700, fontSize: 13, padding: "6px 14px", borderRadius: 8, border: "none", cursor: "pointer" }}>
+            ⚠ {pendingCount} solicitud{pendingCount !== 1 ? "es" : ""} pendiente{pendingCount !== 1 ? "s" : ""} de aprobación →
+          </button>
         )}
       </div>
 
@@ -726,7 +740,38 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
         Para corregir una entrada o salida ya registrada, usá <strong style={{ color: "var(--text)" }}>Corregir Movimiento</strong>.
       </div>
 
+      {/* ══ PESTAÑAS: formulario | solicitudes ══════════════════ */}
+      <div role="tablist" aria-label="Diferencia de inventario"
+        style={{ display: "flex", gap: 4, borderBottom: "1px solid var(--border)", marginBottom: 14 }}>
+        {([
+          ["nueva", "Nueva diferencia"],
+          ["solicitudes", "Solicitudes"],
+        ] as const).map(([key, label]) => {
+          const activa = vista === key;
+          return (
+            <button key={key} type="button" role="tab" aria-selected={activa}
+              onClick={() => setVista(key)}
+              style={{
+                background: "none", border: "none", cursor: "pointer",
+                padding: "8px 14px", marginBottom: -1, fontSize: 14, fontWeight: 700,
+                color: activa ? "var(--primary)" : "var(--muted)",
+                borderBottom: `2px solid ${activa ? "var(--primary)" : "transparent"}`,
+                display: "inline-flex", alignItems: "center", gap: 6,
+              }}>
+              {label}
+              {key === "solicitudes" && userCanApprove && pendingCount > 0 && (
+                <span title={`${pendingCount} pendiente${pendingCount !== 1 ? "s" : ""} de aprobación`}
+                  style={{ background: "var(--warning)", color: "#000", borderRadius: 10, padding: "1px 7px", fontSize: 11, fontWeight: 800 }}>
+                  {pendingCount}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       {/* ══ FORMULARIO ══════════════════════════════════════════ */}
+      {vista === "nueva" && (
       <section className="card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 16 }}>
           <div>
@@ -1041,8 +1086,10 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
           )}
         </div>
       </section>
+      )}
 
       {/* ══ LISTA DE SOLICITUDES ════════════════════════════════ */}
+      {vista === "solicitudes" && (
       <section className="card">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
           <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>Solicitudes de ajuste</h3>
@@ -1069,7 +1116,7 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
         ) : (
           <div style={{ display: "grid", gap: 8 }}>
             {adjustments.map((adj) => (
-              <RequestCard key={adj.id} adj={adj} canApprove={userCanApprove}
+              <AdjustmentRequestCard key={adj.id} adj={adj} canApprove={userCanApprove}
                 rejectingId={rejectingId} rejectReason={rejectReason}
                 onApprove={() => approveMut.mutate(adj.id)}
                 onStartReject={() => { setRejectingId(adj.id); setRejectReason(""); }}
@@ -1084,99 +1131,13 @@ export default function InventoryAdjustmentPage({ onTypeChange }: { onTypeChange
                 submittingDraft={submitDraftMut.isPending && submitDraftMut.variables === adj.id}
               />
             ))}
+            {listQ.data && listQ.data.meta.totalPages > 1 && (
+              <Paginador info={listQ.data.meta} onPagina={setListPage} cargando={listQ.isFetching} etiqueta="solicitudes" />
+            )}
           </div>
         )}
       </section>
-    </div>
-  );
-}
-
-// ── Tarjeta de solicitud ─────────────────────────────────────────────────────
-function RequestCard({ adj, canApprove, rejectingId, rejectReason, onApprove, onStartReject, onConfirmReject, onCancelReject, onRejectReasonChange, onCancel, onLog, onSubmitDraft, approving, rejecting, submittingDraft }: {
-  adj: AdjustmentRequest; canApprove: boolean;
-  rejectingId: string | null; rejectReason: string;
-  onApprove: () => void; onStartReject: () => void; onConfirmReject: () => void; onCancelReject: () => void;
-  onRejectReasonChange: (v: string) => void; onCancel: () => void; onLog: () => void; onSubmitDraft: () => void;
-  approving: boolean; rejecting: boolean; submittingDraft: boolean;
-}) {
-  const approvalBlocked = adj.approvalBlockedReason ?? null;
-  const isPending = adj.status === "PENDIENTE_APROBACION";
-  /*
-   * El detalle arranca abierto en las que esperan aprobación: es justo lo que
-   * hay que mirar para decidir, y tenerlo detrás de un clic hacía que se
-   * aprobara viendo nada más que el número de la solicitud.
-   */
-  const [verDetalle, setVerDetalle] = useState(isPending);
-  const isDraft = adj.status === "BORRADOR";
-  const isEditable = adj.status === "BORRADOR" || adj.status === "RECHAZADO";
-  const isRejecting = rejectingId === adj.id;
-
-  return (
-    <div style={{ border: `1.5px solid ${isPending ? "var(--warning)" : "var(--border)"}`, borderRadius: 10, padding: "10px 14px", background: "var(--bg)" }}>
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span style={{ fontWeight: 800, fontSize: 14 }}>{adj.code}</span>
-            <span className="badge" style={{ fontSize: 10, background: adj.type === "ADJUSTMENT_IN" ? "var(--success)" : "var(--danger)", color: "#fff" }}>
-              {adj.type === "ADJUSTMENT_IN" ? "ENTRADA" : "SALIDA"}
-            </span>
-            <span style={{ fontSize: 12, fontWeight: 700, color: STATUS_COLOR[adj.status] ?? "var(--muted)" }}>{STATUS_LABEL[adj.status] ?? adj.status}</span>
-            <span className="badge" style={{ fontSize: 11 }}>{adj.reason.replace(/_/g, " ")}</span>
-          </div>
-          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4, display: "flex", gap: 12, flexWrap: "wrap" }}>
-            <span>{formatDateOnly(adj.createdAt)}</span>
-            <span>{adj.totalLines} material{adj.totalLines !== 1 ? "es" : ""}</span>
-            <span style={{ fontWeight: 700 }}>{adj.totalQuantity.toLocaleString("es-PY")} unid.</span>
-            {adj.notes && <span style={{ fontStyle: "italic" }}>"{adj.notes}"</span>}
-          </div>
-          {adj.rejectReason && (
-            <div style={{ fontSize: 12, color: "var(--danger)", marginTop: 4 }}>⚠ Rechazado: {adj.rejectReason}</div>
-          )}
-          {isPending && canApprove && approvalBlocked && (
-            <div style={{ fontSize: 12, color: "var(--warning)", marginTop: 4 }}>⊘ {approvalBlocked}</div>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: 8, flexShrink: 0, flexWrap: "wrap" }}>
-          <button
-            className="btn"
-            style={{ fontSize: 12, padding: "5px 10px" }}
-            onClick={() => setVerDetalle((v) => !v)}
-            aria-expanded={verDetalle}
-            title={verDetalle ? "Ocultar qué se ajusta" : "Ver qué se ajusta"}
-          >
-            {verDetalle ? "▲ Detalle" : "▼ Detalle"}
-          </button>
-          <button className="btn" style={{ fontSize: 12, padding: "5px 10px" }} onClick={onLog} title="Ver bitácora y adjuntos"></button>
-          {isDraft && (
-            <button className="btn btn--primary" style={{ fontSize: 12 }} onClick={onSubmitDraft} disabled={submittingDraft}>
-              {submittingDraft ? "Enviando..." : "Enviar a aprobación"}
-            </button>
-          )}
-          {isPending && canApprove && !isRejecting && (
-            <>
-              {/* El rechazo sigue disponible para el creador: devuelve la solicitud
-                  a borrador, no mueve stock. Lo que la segregacion bloquea es aprobar. */}
-              <button className="btn btn--primary" style={{ fontSize: 12 }} onClick={onApprove}
-                disabled={approving || !!approvalBlocked} title={approvalBlocked ?? undefined}>
-                {approving ? "Aprobando..." : "✓ Aprobar"}</button>
-              <button className="btn" style={{ fontSize: 12, color: "var(--danger)" }} onClick={onStartReject}>✕ Rechazar</button>
-            </>
-          )}
-          {isEditable && (
-            <button className="btn" style={{ fontSize: 12, color: "var(--danger)" }} onClick={onCancel}>Anular</button>
-          )}
-        </div>
-      </div>
-      {isRejecting && (
-        <div style={{ marginTop: 10, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-          <input className="input" style={{ flex: 1, minWidth: 200 }} placeholder="Motivo del rechazo *"
-            value={rejectReason} onChange={(e) => onRejectReasonChange(e.target.value)} autoFocus />
-          <button className="btn btn--primary" style={{ fontSize: 12, color: "var(--danger)", borderColor: "var(--danger)" }}
-            onClick={onConfirmReject} disabled={!rejectReason.trim() || rejecting}>{rejecting ? "Rechazando..." : "Confirmar rechazo"}</button>
-          <button className="btn" style={{ fontSize: 12 }} onClick={onCancelReject}>Cancelar</button>
-        </div>
       )}
-      {verDetalle && <AdjustmentLinesDetail requestId={adj.id} type={adj.type} />}
     </div>
   );
 }

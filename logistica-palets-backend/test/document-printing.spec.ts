@@ -22,7 +22,7 @@ import {
   TEST_USER_ID,
   type Basics, createAccessService, grantWarehouse } from './test-datasource';
 
-const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {} } as unknown as EventsGateway;
+const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {}, emitAdjustmentsChanged() {} } as unknown as EventsGateway;
 const noopCache = { delPattern: async () => {} } as unknown as CacheService;
 const noopUploads = { log: async () => {} } as unknown as UploadsService;
 

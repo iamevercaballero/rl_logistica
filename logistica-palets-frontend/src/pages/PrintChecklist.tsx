@@ -598,9 +598,13 @@ export const CHECKLIST_CSS = `
     .print-controls { display: none !important; }
     .ck-sheet {
       margin: 0; box-shadow: none; width: 100%; min-height: auto; height: 281mm;
-      padding: 0; break-after: page; page-break-after: always;
+      padding: 0;
     }
-    .ck-sheet:last-child { break-after: auto; page-break-after: auto; }
+    /* Salto ANTES de cada hoja salvo la primera. Con "break-after" y la
+       excepción ":last-child", alcanzaba con que hubiera cualquier elemento
+       después de la última hoja para que el salto volviera y saliera una hoja
+       en blanco al final — mismo problema que tenían las etiquetas. */
+    .ck-sheet + .ck-sheet { break-before: page; page-break-before: always; }
     .ck-table { break-inside: auto; }
     .ck-table tr { break-inside: avoid; page-break-inside: avoid; }
     @page { size: A4 portrait; margin: 8mm; }

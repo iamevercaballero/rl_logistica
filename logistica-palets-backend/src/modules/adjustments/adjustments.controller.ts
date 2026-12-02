@@ -126,6 +126,23 @@ export class AdjustmentsController {
     );
   }
 
+  /**
+   * Pendientes que el usuario puede aprobar — el contador de la campana del
+   * encabezado. Va antes de `:id` para que Nest no lo tome como un id.
+   */
+  @Get('pending-count')
+  @Roles('ADMIN', 'MANAGER')
+  @RequirePermission('adjustments', 'approve')
+  async pendingCount(
+    @Req() req: AuthedRequest,
+    @Query('warehouseId', new ParseUUIDPipe({ optional: true })) warehouseId?: string,
+  ) {
+    return this.service.pendingForApprover(
+      await this.scopeOf(req, warehouseId),
+      { userId: req.user.userId, role: req.user.role },
+    );
+  }
+
   /** Detalle de una solicitud con sus líneas. */
   @Get(':id')
   @Roles('ADMIN', 'MANAGER', 'OPERATOR', 'AUDITOR')

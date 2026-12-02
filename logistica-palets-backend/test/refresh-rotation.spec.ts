@@ -291,3 +291,63 @@ describe('tokens que no corresponden a una sesión', () => {
     await expect(auth.refresh(refresh_token)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 });
+
+describe('la sesión tiene un tope desde el login y no se renueva', () => {
+  const HORA = 60 * 60 * 1000;
+
+  afterEach(() => { delete process.env.SESSION_MAX_HOURS; });
+
+  it('el login abre una sesión de 12 horas por defecto, no de siete días', async () => {
+    const user = await crearUsuario();
+    await auth.login(user.username, CLAVE);
+
+    const [s] = await sesiones();
+    const restante = s.expiresAt.getTime() - Date.now();
+    expect(restante).toBeGreaterThan(11.9 * HORA);
+    expect(restante).toBeLessThanOrEqual(12 * HORA);
+  });
+
+  it('respeta SESSION_MAX_HOURS', async () => {
+    process.env.SESSION_MAX_HOURS = '4';
+    const user = await crearUsuario();
+    await auth.login(user.username, CLAVE);
+
+    const [s] = await sesiones();
+    expect(s.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(4 * HORA);
+    expect(s.expiresAt.getTime() - Date.now()).toBeGreaterThan(3.9 * HORA);
+  });
+
+  it('rotar hereda el vencimiento: usar la sesión no la alarga', async () => {
+    const user = await crearUsuario();
+    const { refresh_token } = await auth.login(user.username, CLAVE);
+    const [original] = await sesiones();
+
+    const r1 = await auth.refresh(refresh_token);
+    await auth.refresh(r1.refresh_token);
+
+    const todas = await sesiones();
+    expect(todas).toHaveLength(3);
+    for (const s of todas) expect(s.expiresAt.getTime()).toBe(original.expiresAt.getTime());
+  });
+
+  it('ni el refresh ni el acceso emitidos al rotar vencen después que la sesión', async () => {
+    const user = await crearUsuario();
+    const { refresh_token } = await auth.login(user.username, CLAVE);
+    // Quedan 10 minutos de sesión.
+    await ds.query(`UPDATE "refresh_sessions" SET "expiresAt" = now() + interval '10 minutes'`);
+    const [s] = await sesiones();
+
+    const r = await auth.refresh(refresh_token);
+    const tope = Math.ceil(s.expiresAt.getTime() / 1000) + 1;
+    expect((jwt.decode(r.access_token) as { exp: number }).exp).toBeLessThanOrEqual(tope);
+    expect((jwt.decode(r.refresh_token) as { exp: number }).exp).toBeLessThanOrEqual(tope);
+  });
+
+  it('pasado el tope, refrescar ya no sirve y hay que volver a entrar', async () => {
+    const user = await crearUsuario();
+    const { refresh_token } = await auth.login(user.username, CLAVE);
+    await ds.query(`UPDATE "refresh_sessions" SET "expiresAt" = now() - interval '1 minute'`);
+
+    await expect(auth.refresh(refresh_token)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+});

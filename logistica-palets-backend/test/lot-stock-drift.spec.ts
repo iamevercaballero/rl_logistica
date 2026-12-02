@@ -28,7 +28,7 @@ import type { WarehouseAccessService } from '../src/modules/warehouses/warehouse
 
 const USER_ID = '00000000-0000-0000-0000-0000000000aa';
 
-const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {} } as unknown as EventsGateway;
+const noopEvents = { emitMovementCreated() {}, emitStockUpdated() {}, emitAdjustmentsChanged() {} } as unknown as EventsGateway;
 const noopCache = { delPattern: async () => {} } as unknown as CacheService;
 const noopUploads = { log: async () => {} } as unknown as UploadsService;
 

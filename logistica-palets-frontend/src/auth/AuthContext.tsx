@@ -1,5 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { markActivity } from "./inactivity";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "../api/client";
 import {
@@ -113,6 +114,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isReady = !bootstrapping && (!hasToken || !!user || meQuery.isError);
 
   const login = useCallback((payload: { access_token: string }) => {
+    // Arranca el reloj de inactividad: sin esto, una marca vieja de una sesión
+    // anterior cerraría la nueva apenas entra.
+    markActivity();
     setToken(payload.access_token);
     setHasToken(true);
     void queryClient.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });

@@ -7,6 +7,8 @@ import ProductCatalogModal from "../components/ProductCatalogModal";
 import LocationPicker, { type LocationSessionUsage } from "../components/LocationPicker";
 import CorregirMovimientoForm from "./CorregirMovimientoForm";
 import InventoryAdjustmentPage from "./InventoryAdjustment";
+import { useLocation } from "react-router-dom";
+import { ABRIR_AJUSTES_PENDIENTES } from "../components/PendingApprovalsBell";
 import {
   createDocument,
   getMovements,
@@ -299,6 +301,18 @@ export default function MovementsPage() {
   const [movType, setMovType] = useState<MovementType>("ENTRY");
   // UI-only: cuando es true muestra el módulo de Ajuste de Inventario (RLAI/RLAO)
   const [showInventoryAdj, setShowInventoryAdj] = useState(false);
+
+  // La campana del encabezado llega acá pidiendo las solicitudes pendientes.
+  // Cada clic es una navegación con su propia `key`, así que vuelve a abrirlas
+  // aunque ya se esté en esta pantalla mirando otra cosa.
+  const location = useLocation();
+  const pedidoPendientes =
+    (location.state as { abrir?: string } | null)?.abrir === ABRIR_AJUSTES_PENDIENTES ? location.key : null;
+  const [pedidoAtendido, setPedidoAtendido] = useState<string | null>(null);
+  if (pedidoPendientes && pedidoPendientes !== pedidoAtendido) {
+    setPedidoAtendido(pedidoPendientes);
+    setShowInventoryAdj(true);
+  }
   // UI-only: historial de remitos (RLNE/RLNS) con botones de impresión.
   // AUDITOR (solo lectura) arranca directamente en el historial.
   const [showDocHistory, setShowDocHistory] = useState(!canOperate);
@@ -1519,6 +1533,7 @@ export default function MovementsPage() {
       {/* ── Ajuste de Inventario (RLAI/RLAO) — componente dedicado ── */}
       {showInventoryAdj && (
         <InventoryAdjustmentPage
+          abrirPendientes={pedidoPendientes}
           onTypeChange={(t) => {
             setLastCreatedDoc(null);
             if (t === "INVENTORY_ADJUSTMENT") return;

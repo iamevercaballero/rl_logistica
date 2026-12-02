@@ -5,6 +5,7 @@ import { login } from "../api/auth";
 import { useAuth } from "../auth/AuthContext";
 import { useToast } from "../design-system/toast";
 import { getFriendlyApiError } from "../utils/apiError";
+import { takeLogoutReason } from "../auth/inactivity";
 
 export default function LoginPage() {
   const navigate = useNavigate();
@@ -15,6 +16,8 @@ export default function LoginPage() {
 
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  // Se lee una sola vez: si la sesión se cerró sola, se avisa por qué.
+  const [cierreAutomatico] = useState(() => takeLogoutReason());
 
   const loginMut = useMutation({
     mutationFn: (vars: { username: string; password: string }) => login(vars.username, vars.password),
@@ -96,6 +99,12 @@ export default function LoginPage() {
               aria-required="true"
             />
           </div>
+
+          {cierreAutomatico === "inactividad" && !errorText && (
+            <div role="status" style={{ fontSize: 13, color: "var(--muted)", background: "var(--panel-hi)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 12px" }}>
+              Tu sesión se cerró por 30 minutos sin actividad. Volvé a ingresar.
+            </div>
+          )}
 
           {errorText && (
             <div className="form-error" role="alert" style={{ display: "flex", alignItems: "center", gap: 8 }}>

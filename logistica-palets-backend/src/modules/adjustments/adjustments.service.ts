@@ -326,10 +326,11 @@ export class AdjustmentsService {
         userId, entityCode: req.code, manager,
       });
 
-      return { requestId: req.id, code: req.code, status: req.status };
+      return { requestId: req.id, code: req.code, status: req.status, warehouseId: req.warehouseId ?? null };
     });
 
-    return result;
+    this.events.emitAdjustmentsChanged({ warehouseId: result.warehouseId });
+    return { requestId: result.requestId, code: result.code, status: result.status };
   }
 
   // ─────────────────────────────────────────────────────────
@@ -435,6 +436,7 @@ export class AdjustmentsService {
     // ajuste en el depósito 02 no debe recalcular ni refrescar el 01.
     this.invalidateWarehouseCaches(req.warehouseId ?? null);
     this.events.emitStockUpdated({ warehouseId: req.warehouseId ?? null });
+    this.events.emitAdjustmentsChanged({ warehouseId: req.warehouseId ?? null });
 
     return result;
   }
@@ -461,10 +463,11 @@ export class AdjustmentsService {
         userId, entityCode: req.code, manager,
       });
 
-      return { requestId: req.id, code: req.code, status: req.status };
+      return { requestId: req.id, code: req.code, status: req.status, warehouseId: req.warehouseId ?? null };
     });
 
-    return result;
+    this.events.emitAdjustmentsChanged({ warehouseId: result.warehouseId });
+    return { requestId: result.requestId, code: result.code, status: result.status };
   }
 
   // ─────────────────────────────────────────────────────────
@@ -504,10 +507,14 @@ export class AdjustmentsService {
         });
       }
 
-      return { requestId: req.id, code: req.code, originalMovementId: req.originalMovementId ?? null };
+      return {
+        requestId: req.id, code: req.code, originalMovementId: req.originalMovementId ?? null,
+        warehouseId: req.warehouseId ?? null,
+      };
     });
 
-    return result;
+    this.events.emitAdjustmentsChanged({ warehouseId: result.warehouseId });
+    return { requestId: result.requestId, code: result.code, originalMovementId: result.originalMovementId };
   }
 
   // ─────────────────────────────────────────────────────────
@@ -571,6 +578,43 @@ export class AdjustmentsService {
       })),
       meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     };
+  }
+
+  /**
+   * Cuántas solicitudes pendientes puede aprobar este usuario: las del alcance
+   * pedido, menos las que creó él mismo cuando la segregación de funciones se
+   * lo impide (si no hay otro aprobador, sí puede, y se cuentan). Es el número
+   * de la campana del encabezado: contar lo que no puede aprobar sería un aviso
+   * que no tiene cómo atender.
+   */
+  async pendingForApprover(scope: WarehouseScope, user: AccessUser): Promise<{ count: number }> {
+    const qb = this.dataSource
+      .getRepository(AdjustmentRequest)
+      .createQueryBuilder('r')
+      .select('r.warehouseId', 'warehouseId')
+      .addSelect('(r.createdById = :me)', 'propia')
+      .addSelect('COUNT(*)', 'n')
+      .where('r.status = :status', { status: 'PENDIENTE_APROBACION' })
+      .setParameter('me', user.userId)
+      .groupBy('r.warehouseId')
+      .addGroupBy('propia');
+    if (scope) qb.andWhere('r.warehouseId IN (:...scopeIds)', { scopeIds: scope });
+
+    const filas = await qb.getRawMany<{ warehouseId: string | null; propia: boolean; n: string }>();
+    let count = 0;
+    for (const fila of filas) {
+      const n = Number(fila.n);
+      if (!fila.propia) {
+        count += n;
+        continue;
+      }
+      const bloqueo = await this.approvalBlockedReason(
+        { createdById: user.userId, warehouseId: fila.warehouseId },
+        user.userId,
+      );
+      if (!bloqueo) count += n;
+    }
+    return { count };
   }
 
   async findOne(id: string, user?: AccessUser) {

@@ -26,6 +26,11 @@ export interface StockUpdatedPayload {
   warehouseId?: string | null;
 }
 
+/** Una solicitud de ajuste entró o salió de "pendiente de aprobación". */
+export interface AdjustmentsChangedPayload {
+  warehouseId?: string | null;
+}
+
 /* ── Gateway ──────────────────────────────────────────────────────────────── */
 
 @WebSocketGateway({
@@ -173,6 +178,15 @@ export class EventsGateway
    */
   emitStockUpdated(payload: StockUpdatedPayload): void {
     this.destinatarios(payload.warehouseId)?.emit('stock:updated', payload);
+  }
+
+  /**
+   * Aviso de que cambió la cola de aprobaciones. No lleva datos de la
+   * solicitud: el frontend vuelve a pedir su conteo, que es el que decide qué
+   * puede aprobar cada usuario (segregación de funciones incluida).
+   */
+  emitAdjustmentsChanged(payload: AdjustmentsChangedPayload): void {
+    this.destinatarios(payload.warehouseId)?.emit('adjustments:changed', payload);
   }
 
   /**

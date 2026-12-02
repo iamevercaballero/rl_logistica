@@ -136,6 +136,15 @@ export async function cancelAdjustment(
   return data;
 }
 
+/**
+ * Pendientes que el usuario puede aprobar en el depósito activo — el número de
+ * la campana del encabezado. Ya descuenta las que bloquea la segregación.
+ */
+export async function getPendingApprovalCount(warehouseId?: string): Promise<{ count: number }> {
+  const { data } = await api.get("/adjustments/pending-count", { params: { warehouseId } });
+  return data;
+}
+
 export async function getAdjustments(params: {
   type?: AdjustmentType;
   status?: AdjustmentStatus;

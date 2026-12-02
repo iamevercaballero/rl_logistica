@@ -489,8 +489,14 @@ export default function PrintLabelsPage() {
             box-shadow: none;
             border: none;
             overflow: hidden;
-            break-after: page;
-            page-break-after: always;
+          }
+          /* El salto va ANTES de cada etiqueta salvo la primera, no después de
+             cada una: con "break-after" en la última, lo que sigue en el body
+             (el contenedor de avisos, por ejemplo) abría una hoja en blanco al
+             final de la impresión. */
+          .label + .label {
+            break-before: page;
+            page-break-before: always;
           }
           @page { size: A4 portrait; margin: 0; }
         }

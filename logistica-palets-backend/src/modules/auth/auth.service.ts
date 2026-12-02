@@ -44,8 +44,23 @@ const VENTANA_BLOQUEO_MS = 15 * 60_000;
  * veces más LENTA. Por eso los hashes viejos se reescriben al primer ingreso
  * exitoso — ver `rehashSiHaceFalta`.
  */
-/** Vida del refresh token, en milisegundos. Espeja `JWT_REFRESH_EXPIRES_IN`. */
-const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Duración máxima de una sesión, contada desde el login y SIN renovarse.
+ *
+ * Antes cada refresco extendía la sesión otros siete días: quien entraba al
+ * menos una vez por semana no volvía a poner la contraseña nunca, y como la
+ * cookie sobrevivía al cierre del navegador, la PC del depósito quedaba con la
+ * sesión de alguien abierta indefinidamente. Ahora la rotación hereda el
+ * vencimiento de la sesión original: a las N horas del login hay que volver a
+ * entrar, se use o no. 12 h por defecto — un turno.
+ */
+function sessionMaxMs(): number {
+  const horas = Number(process.env.SESSION_MAX_HOURS);
+  return (Number.isFinite(horas) && horas > 0 ? horas : 12) * 60 * 60 * 1000;
+}
+
+/** Segundos que le quedan a una fecha de vencimiento (al menos 1). */
+const segundosHasta = (fecha: Date): number => Math.max(1, Math.ceil((fecha.getTime() - Date.now()) / 1000));
 
 /**
  * Ventana de gracia para una rotación recién hecha (RL-M-01).
@@ -97,23 +112,46 @@ export class AuthService {
   private async emitirRefresh(
     user: { id: string; username: string; role: string },
     contexto: AuthAttemptContext,
-    familyId?: string,
+    /** Al rotar: la familia y su vencimiento, que se heredan tal cual. */
+    familia?: { familyId: string; expiresAt: Date },
   ): Promise<{ token: string; session: RefreshSession }> {
-    const expiresAt = new Date(Date.now() + REFRESH_TTL_MS);
+    const expiresAt = familia?.expiresAt ?? new Date(Date.now() + sessionMaxMs());
     const session = await this.sessions.save(
       this.sessions.create({
         userId: user.id,
-        familyId: familyId ?? randomUUID(),
+        familyId: familia?.familyId ?? randomUUID(),
         expiresAt,
         ip: contexto.ip ?? null,
         userAgent: contexto.userAgent ?? null,
       }),
     );
-    const token = await this.jwt.signAsync(
-      { sub: user.id, username: user.username, role: user.role, jti: session.id },
-      { secret: this.refreshSecret, expiresIn: this.refreshExpiresIn as any },
-    );
+    const token = await this.firmarRefresh(user, session);
     return { token, session };
+  }
+
+  /** El refresh token vence junto con su sesión, ni antes ni después. */
+  private firmarRefresh(user: { id: string; username: string; role: string }, session: RefreshSession) {
+    return this.jwt.signAsync(
+      { sub: user.id, username: user.username, role: user.role, jti: session.id },
+      { secret: this.refreshSecret, expiresIn: segundosHasta(session.expiresAt) },
+    );
+  }
+
+  /**
+   * Token de acceso que no sobrevive a su sesión. Con `JWT_EXPIRES_IN=8h`, uno
+   * emitido a la hora 11 de una sesión de 12 seguiría sirviendo hasta la 19.
+   */
+  private async firmarAcceso(
+    user: { id: string; username: string; role: string },
+    sesionVence: Date,
+  ): Promise<string> {
+    const payload = { sub: user.id, username: user.username, role: user.role };
+    const token = await this.jwt.signAsync(payload);
+    const exp = (this.jwt.decode(token) as { exp?: number } | null)?.exp;
+    if (!exp || exp * 1000 > sesionVence.getTime()) {
+      return this.jwt.signAsync(payload, { expiresIn: segundosHasta(sesionVence) });
+    }
+    return token;
   }
 
   /** Revoca una sesión concreta. */
@@ -163,10 +201,6 @@ export class AuthService {
    */
   private get refreshSecret(): string {
     return process.env.JWT_REFRESH_SECRET ?? `${process.env.JWT_SECRET ?? 'dev_secret'}_refresh`;
-  }
-
-  private get refreshExpiresIn(): string {
-    return process.env.JWT_REFRESH_EXPIRES_IN ?? '7d';
   }
 
   /* ── Public methods ─────────────────────────────────────────────────────── */
@@ -379,13 +413,8 @@ export class AuthService {
         const reemplazo = await this.sessions.findOne({ where: { id: session.replacedById } });
         if (reemplazo && !reemplazo.revokedAt && reemplazo.expiresAt.getTime() > Date.now()) {
           return {
-            access_token: await this.jwt.signAsync({
-              sub: user.id, username: user.username, role: user.role,
-            }),
-            refresh_token: await this.jwt.signAsync(
-              { sub: user.id, username: user.username, role: user.role, jti: reemplazo.id },
-              { secret: this.refreshSecret, expiresIn: this.refreshExpiresIn as any },
-            ),
+            access_token: await this.firmarAcceso(user, reemplazo.expiresAt),
+            refresh_token: await this.firmarRefresh(user, reemplazo),
           };
         }
       }
@@ -408,14 +437,14 @@ export class AuthService {
     // Rotación: cada refresco entrega un token nuevo y deja el anterior
     // inservible, así que una copia robada deja de servir en cuanto el usuario
     // legítimo refresca — y ese uso queda detectado arriba.
-    const nueva = await this.emitirRefresh(user, contexto, session.familyId);
+    // La nueva hereda el vencimiento: rotar no alarga la sesión.
+    const nueva = await this.emitirRefresh(user, contexto, {
+      familyId: session.familyId,
+      expiresAt: session.expiresAt,
+    });
     await this.revocar(session.id, 'ROTATED', nueva.session.id);
 
-    const access_token = await this.jwt.signAsync({
-      sub: user.id,
-      username: user.username,
-      role: user.role,
-    });
+    const access_token = await this.firmarAcceso(user, session.expiresAt);
 
     return { access_token, refresh_token: nueva.token };
   }

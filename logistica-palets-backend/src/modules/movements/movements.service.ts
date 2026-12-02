@@ -317,6 +317,7 @@ export class MovementsService {
       return { requestId: request.id, code: request.code };
     });
 
+    this.events.emitAdjustmentsChanged({ warehouseId: movement.warehouseId ?? null });
     return { ...result, warnings };
   }
 
@@ -2151,6 +2152,9 @@ export class MovementsService {
       this.invalidateWarehouseCaches(
         await this.access.resolveEntityWarehouseId('movement', id),
       );
+    }
+    if (result.requests.length > 0) {
+      this.events.emitAdjustmentsChanged({ warehouseId: movement.warehouseId ?? null });
     }
 
     return { ...result, warnings };

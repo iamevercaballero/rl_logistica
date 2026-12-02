@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { can } from "../auth/permissions";
 import WarehouseSelector from "../components/WarehouseSelector";
+import PendingApprovalsBell from "../components/PendingApprovalsBell";
+import { setLogoutReason, useInactivityLogout } from "../auth/inactivity";
 import ChangePasswordModal from "../components/ChangePasswordModal";
 import { useAuth } from "../auth/AuthContext";
 import { useActiveWarehouseId } from "../contexts/WarehouseContext";
@@ -131,6 +133,13 @@ export default function AppLayout() {
   const location = useLocation();
   const cmdPalette = useCommandPalette();
   const [cambiarClave, setCambiarClave] = useState(false);
+
+  // 30 minutos sin tocar la app en ninguna pestaña → se cierra la sesión.
+  useInactivityLogout(!!user, () => {
+    setLogoutReason("inactividad");
+    logout();
+    navigate("/login", { replace: true });
+  });
 
   /**
    * React Router no remonta la ruta activa al navegar a la misma URL en la que
@@ -392,6 +401,7 @@ export default function AppLayout() {
           </div>
           <div className="topbar-right">
             <WarehouseSelector />
+            <PendingApprovalsBell />
             <CommandPaletteTrigger onClick={cmdPalette.open} />
             <span className={ROLE_BADGE[user.role] ?? "badge"}>{user.role}</span>
             <span className="badge">{user.username}</span>

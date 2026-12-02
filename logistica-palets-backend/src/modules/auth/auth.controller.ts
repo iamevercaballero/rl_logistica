@@ -18,8 +18,13 @@ import { UsersService } from '../users/users.service';
 import { PermissionsService } from '../permissions/permissions.service';
 import type { UserRole } from '../users/entities/user.entity';
 
-/** Max-age for the refresh-token cookie: 7 days in milliseconds */
-const REFRESH_COOKIE_MAX_AGE = 7 * 24 * 60 * 60 * 1_000;
+/**
+ * La cookie del refresh token es de SESIÓN (sin `maxAge`): se borra al cerrar
+ * el navegador. Antes duraba siete días en disco, así que cerrar y volver a
+ * abrir el navegador dejaba entrar sin contraseña. Si el navegador restaura la
+ * sesión al reabrirse (algunos lo hacen con las cookies de sesión), igual la
+ * corta el tope de horas desde el login — ver `sessionMaxMs` en AuthService.
+ */
 
 /** Cookie name (matches what AuthService.refresh reads) */
 const REFRESH_COOKIE = 'refreshToken';
@@ -60,7 +65,6 @@ export class AuthController {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: REFRESH_COOKIE_MAX_AGE,
       path: REFRESH_COOKIE_PATH,
     });
 
@@ -88,7 +92,6 @@ export class AuthController {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: process.env.NODE_ENV === 'production' ? 'strict' : 'lax',
-      maxAge: REFRESH_COOKIE_MAX_AGE,
       path: REFRESH_COOKIE_PATH,
     });
 

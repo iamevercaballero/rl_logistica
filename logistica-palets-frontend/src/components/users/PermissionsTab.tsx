@@ -11,7 +11,7 @@ import {
 } from "../../api/users";
 import { useToast } from "../../design-system/toast";
 import { getFriendlyApiError } from "../../utils/apiError";
-import { ACTION_LABELS, PERMISSION_CATEGORIES, type PermissionAction } from "./permissionsCatalog";
+import { actionLabel, PERMISSION_CATEGORIES, type PermissionAction } from "./permissionsCatalog";
 
 type Props = {
   user: UserDetail;
@@ -217,7 +217,7 @@ function PermissionsForm({ userId, role, data, readOnly }: {
                               textDecoration: noAplica ? "line-through" : undefined,
                             }}
                           >
-                            {ACTION_LABELS[action]}
+                            {actionLabel(mod.key, action)}
                           </span>
                           {isOverride && !noAplica && <span title="Distinto del permiso por defecto del rol" style={{ color: "var(--primary)" }}>●</span>}
                         </label>

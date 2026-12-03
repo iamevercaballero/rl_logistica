@@ -37,6 +37,19 @@ export const ACTION_LABELS: Record<PermissionAction, string> = {
   approve: "Aprobar",
 };
 
+/**
+ * Etiqueta de una acción en un módulo concreto. "Aprobar" en Lotes es bloquear
+ * y liberar lotes para salidas: decirlo así evita que alguien lo tilde pensando
+ * en otra cosa.
+ */
+const ACTION_LABEL_OVERRIDES: Partial<Record<PermissionModuleKey, Partial<Record<PermissionAction, string>>>> = {
+  lots: { approve: "Bloquear / liberar" },
+};
+
+export function actionLabel(module: string, action: PermissionAction): string {
+  return ACTION_LABEL_OVERRIDES[module as PermissionModuleKey]?.[action] ?? ACTION_LABELS[action] ?? action;
+}
+
 /** Orden fijo de columnas cuando un módulo tiene varias acciones. */
 export const ACTION_ORDER: PermissionAction[] = ["read", "create", "update", "approve", "remove"];
 
@@ -60,7 +73,7 @@ export const PERMISSION_CATEGORIES: PermissionCategory[] = [
       { key: "movements", label: "Movimientos", actions: ["read", "create", "update", "approve"] },
       { key: "adjustments", label: "Diferencias de inventario", actions: ["read", "create", "update", "approve"] },
       { key: "pallets", label: "Palets", actions: ["read", "create", "update", "remove"] },
-      { key: "lots", label: "Lotes", actions: ["read", "create", "update", "remove"] },
+      { key: "lots", label: "Lotes", actions: ["read", "create", "update", "approve", "remove"] },
       { key: "attachments", label: "Adjuntos", actions: ["read", "create", "remove"] },
     ],
   },

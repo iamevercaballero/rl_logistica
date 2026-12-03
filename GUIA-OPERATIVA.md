@@ -175,6 +175,72 @@ Pantallas de **consulta**. No se cargan a mano: se crean solos con las entradas.
 
 - Los palets **no se borran nunca**: así queda el historial completo de qué entró y qué salió.
 
+### Bloqueo de lote — *Menú → Lotes → Bloquear*
+
+Retiene un lote para que **no pueda salir**: por un problema de calidad, un reclamo de un
+cliente, un vencimiento a revisar o una investigación. El stock sigue estando ahí; lo que se
+frena es el despacho.
+
+**Quién puede:** Administrador y Gerente. El administrador puede darle el permiso a un
+operador en *Usuarios → Permisos → Lotes → «Bloquear / liberar»*.
+
+#### Cómo bloquear
+
+1. Entrá a **Lotes** y buscá el lote (por material, lote o lote SAP).
+2. En su fila, tocá **Bloquear**.
+3. Elegí el **motivo**: Calidad, Reclamo de cliente, Vencimiento, Investigación u Otro.
+4. Escribí una **nota** que explique el porqué (obligatoria si el motivo es «Otro»).
+5. Confirmá con **Bloquear lote**.
+
+El lote queda con la etiqueta roja **Bloqueado** (pasando el mouse se ve el motivo) y el
+botón cambia a **Liberar**.
+
+> No se puede bloquear un lote **pendiente de regularización** (ya está frenado: regularizalo
+> primero) ni uno **archivado**.
+
+#### Dónde se ve un lote bloqueado
+
+| Lugar | Qué muestra |
+|---|---|
+| **Lotes** | Etiqueta roja **Bloqueado**. La casilla **Solo bloqueados (N)** los filtra. |
+| **Movimientos → Salida** | El lote aparece como **LOTE BLOQUEADO**, con el motivo, y sus palets no se pueden tildar. |
+| **Dashboard** | Tarjeta **Lotes bloqueados**: cuántos y cuántas unidades retenidas. Tocándola vas al reporte. |
+| **Reportes → Stock actual** | Columnas **Bloqueado** y **Disponible** en cada fila, y el aviso **Bloqueado: N →** arriba. |
+| **Reportes → Lotes bloqueados** | El detalle: motivo, nota, quién y desde cuándo, días bloqueado, stock, palets y ubicaciones. Los de más de 30 días se resaltan. Se exporta a Excel y PDF. |
+
+#### Cómo liberar
+
+1. Desde **Lotes** (botón **Liberar** en la fila) o desde **Reportes → Lotes bloqueados**.
+2. Escribí **por qué** se libera (por ejemplo: «Calidad aprobó el lote»).
+3. Confirmá con **Liberar lote**.
+
+El lote vuelve a estar disponible para salir en ese mismo momento.
+
+#### Qué se puede y qué no con un lote bloqueado
+
+| Operación | ¿Se puede? |
+|---|---|
+| **Salida** (eligiendo palets, automática por vencimiento o en un remito) | ❌ No. Un remito con una línea de un lote bloqueado se rechaza entero. |
+| **Corregir una salida** para que salga **más** | ❌ No. Corregirla para que salga **menos**, sí. |
+| **Transferencia** (por ejemplo, llevarlo a la zona de cuarentena) | ✅ Sí |
+| **Diferencia de inventario** para darlo de baja (merma, rotura, destrucción) | ✅ Sí, con la aprobación de siempre |
+| **Anular la entrada** que lo creó | ✅ Sí |
+| Editar sus datos (vencimiento, lote SAP…) | ✅ Sí. Lo que no se puede es liberarlo desde **Editar**: solo con **Liberar**. |
+
+#### Historial
+
+Cada bloqueo y cada liberación quedan registrados con **quién, cuándo, motivo y nota**. Se ven
+en la parte de abajo de la ventana de Bloquear/Liberar del lote y en **Registros**. No se
+pueden borrar.
+
+#### Buenas prácticas
+
+- **Bloqueá apenas aparece la duda**, antes de que el lote salga en el próximo pedido.
+- **La nota tiene que servirle a otro**: qué pasó, quién lo pidió, qué se espera para liberar.
+- **Revisá cada semana** Reportes → Lotes bloqueados: un bloqueo viejo suele ser uno olvidado.
+- **No uses el bloqueo para guardar mercadería**: si un palet está roto, va una diferencia de
+  inventario; si hay que moverlo, una transferencia.
+
 ---
 
 ## Cuando algo salió mal
@@ -234,10 +300,11 @@ que faltaba (N° de remito, proveedor, vencimiento…) → **Regularizar y cerra
 
 | Pestaña | Te responde |
 |---|---|
-| **Stock actual** | ¿Qué tengo y en qué ubicación, ahora mismo? |
+| **Stock actual** | ¿Qué tengo y en qué ubicación, ahora mismo? Separa lo **bloqueado** de lo **disponible** |
 | **Historial** | ¿Qué movimientos se hicieron en un período? |
 | **Entradas** / **Salidas** | Detalle de lo que entró o salió |
 | **Lotes & SAP** | Equivalencia entre lote del proveedor y lote SAP |
+| **Lotes bloqueados** | ¿Qué está retenido, por qué, desde cuándo y cuánto stock tiene? |
 | **Control diario** | El stock a una fecha determinada |
 | **Trazabilidad** | Toda la historia de un material |
 | **Control Frescura** | Qué vence pronto |
@@ -283,6 +350,8 @@ caracteres) y rol.
 | «Stock insuficiente…» | Pedís más de lo que hay. Revisá la cantidad o el material. |
 | «Cantidad seleccionada insuficiente…» | Los palets tildados no llegan a lo que pediste. Tildá más palets o bajá la cantidad. |
 | «El lote está pendiente de regularización» | Vino de una entrada provisoria. Pedile al gerente que la regularice. |
+| «El lote … está bloqueado por … y no se puede despachar» | Está retenido. Elegí otro lote o, si ya se resolvió el problema, pedile al gerente que lo libere. |
+| «El palet … está bloqueado / marcado como dañado» | Ese palet no puede salir. Elegí otro. |
 | «No se puede eliminar… tiene stock» | Vaciá primero la ubicación, el material o el depósito. |
 | «El palet ya fue despachado» | Ese palet salió. Elegí otro o revisá el historial. |
 | «Demasiados intentos de inicio de sesión» | Esperá un minuto antes de volver a probar. |

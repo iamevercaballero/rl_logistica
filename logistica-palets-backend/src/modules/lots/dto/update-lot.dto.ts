@@ -12,10 +12,11 @@ import { LOT_STATUS_ARCHIVED } from '../entities/lot.entity';
  */
 export const editableLotStatuses = [
   'NORMAL',
-  'BLOQUEADO',
   'PENDING_REGULARIZATION',
   LOT_STATUS_ARCHIVED,
 ] as const;
+// BLOQUEADO no está: bloquear y liberar van por POST /lots/:id/block|unblock,
+// que exigen motivo y dejan rastro. Por acá habría sido un atajo sin ninguno.
 
 export class UpdateLotDto {
   @IsOptional()

@@ -125,6 +125,14 @@ export class ReportsController {
     return this.service.inventoryHealth(await this.scopeOf(req, warehouseId));
   }
 
+  /** Lotes bloqueados para salidas, con motivo, quién, desde cuándo y su stock. */
+  @Get('blocked-lots')
+  @Roles('ADMIN', 'MANAGER', 'AUDITOR', 'OPERATOR')
+  @RequirePermission('reports', 'read')
+  async blockedLots(@Req() req: AuthedRequest, @Query('warehouseId', OptionalUuid) warehouseId?: string) {
+    return this.service.blockedLots(await this.scopeOf(req, warehouseId));
+  }
+
   /** Ocupación: ubicaciones ocupadas vs totales y pallets vs capacidad, por depósito. */
   @Get('occupancy')
   @Roles('ADMIN', 'MANAGER', 'AUDITOR', 'OPERATOR')

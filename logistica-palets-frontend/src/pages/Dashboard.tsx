@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { daysUntil, fmtDateMonthShort, fmtDateShort, fmtDateLong } from "../utils/dateFormat";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -106,13 +107,20 @@ interface KpiCardProps {
   accentColor?: string;
   subtitle?: string;
   alert?: boolean;
+  /** Si está, la tarjeta es un botón que lleva al detalle. */
+  onClick?: () => void;
 }
 
-function KpiCard({ label, value, icon, delta, accentColor = "var(--primary)", subtitle, alert }: KpiCardProps) {
+function KpiCard({ label, value, icon, delta, accentColor = "var(--primary)", subtitle, alert, onClick }: KpiCardProps) {
   return (
     <div
       className="card"
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onKeyDown={onClick ? (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } } : undefined}
       style={{
+        cursor: onClick ? "pointer" : undefined,
         display: "flex",
         flexDirection: "column",
         gap: 8,
@@ -350,6 +358,7 @@ function LiveDot({ connected }: { connected: boolean }) {
 export default function DashboardPage() {
   const [range, setRange] = useState<ReportRange>("today");
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { connected } = useSocket();
   // El Dashboard no tiene selector propio: trabaja siempre contra el depósito
   // activo de la sesión (el del header). Así lo que se ve acá es exactamente lo
@@ -572,6 +581,19 @@ export default function DashboardPage() {
               accentColor={kpis.expiringCritical > 0 ? "var(--danger)" : kpis.expiringLots > 0 ? "var(--warning)" : "var(--success)"}
               subtitle={kpis.expiringCritical > 0 ? `${kpis.expiringCritical} críticos (≤15 días)` : undefined}
               alert={kpis.expiringCritical > 0}
+            />
+
+            <KpiCard
+              label="Lotes bloqueados"
+              value={kpis.blockedLots ?? 0}
+              icon={
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              }
+              accentColor={(kpis.blockedLots ?? 0) > 0 ? "var(--danger)" : "var(--success)"}
+              subtitle={(kpis.blockedLots ?? 0) > 0 ? `${(kpis.blockedQuantity ?? 0).toLocaleString("es-PY")} unid. retenidas` : "Ninguno retenido"}
+              onClick={() => navigate("/reports", { state: { tab: "bloqueados" } })}
             />
           </>
         ) : null}

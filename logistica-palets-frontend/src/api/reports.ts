@@ -20,6 +20,9 @@ export type StockByMaterialRow = {
 export type StockItemRow = {
   id: string;
   currentQuantity: number;
+  /** Parte en lotes bloqueados (no despachable) y el resto. Ausentes en respuestas viejas. */
+  blockedQuantity?: number;
+  availableQuantity?: number;
   updatedAt: string;
   material: {
     id: string;
@@ -35,6 +38,7 @@ export type StockReportResponse = {
   totalMaterials: number;
   stockRows: number;
   totalQuantity: number;
+  totalBlocked?: number;
   byWarehouse: StockByWarehouseRow[];
   byMaterial: StockByMaterialRow[];
   items: StockItemRow[];
@@ -136,8 +140,33 @@ export type KpisResponse = {
   pendingRegularizations: number;
   expiringLots: number;            // lots expiring within 60 days with stock > 0
   expiringCritical: number;        // subset expiring within 15 days
+  /** Lotes bloqueados con stock en el alcance, y cuánto suman. Ausentes en respuestas viejas. */
+  blockedLots?: number;
+  blockedQuantity?: number;
   stockByWarehouse: StockByWarehouseRow[];
 };
+
+export type BlockedLotRow = {
+  lotId: string;
+  lotCode: string;
+  sapLot: string | null;
+  fechaVencimiento: string | null;
+  blockedReason: string | null;
+  blockedNote: string | null;
+  blockedAt: string | null;
+  blockedBy: string | null;
+  daysBlocked: number | null;
+  material: { id: string; code: string; description: string; unitOfMeasure: string | null };
+  quantity: number;
+  pallets: number;
+  locations: string | null;
+};
+
+/** Lotes bloqueados del depósito activo, del bloqueo más viejo al más nuevo. */
+export async function getBlockedLots(warehouseId?: string): Promise<BlockedLotRow[]> {
+  const { data } = await api.get<BlockedLotRow[]>("/reports/blocked-lots", { params: { warehouseId } });
+  return data;
+}
 
 export async function getStockReport(warehouseId?: string, locationId?: string) {
   const { data } = await api.get<StockReportResponse>("/reports/stock", { params: { warehouseId, locationId } });

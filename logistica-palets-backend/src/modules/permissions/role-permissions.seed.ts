@@ -39,6 +39,8 @@ export const ROLE_PERMISSIONS_SEED: readonly RolePermissionSeedRow[] = [
   { module: 'lots', action: 'create', roles: ADMIN_MANAGER },
   { module: 'lots', action: 'update', roles: ADMIN_MANAGER },
   { module: 'lots', action: 'remove', roles: ADMIN_MANAGER },
+  // "Bloquear / liberar" un lote para salidas (ver lot-block.ts).
+  { module: 'lots', action: 'approve', roles: ADMIN_MANAGER },
 
   { module: 'pallets', action: 'read', roles: ALL },
   { module: 'pallets', action: 'create', roles: ADMIN_MANAGER_OPERATOR },

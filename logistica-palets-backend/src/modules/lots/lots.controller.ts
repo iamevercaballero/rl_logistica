@@ -27,6 +27,8 @@ import { Roles } from '../auth/roles/roles.decorator';
 import { PermissionGuard } from '../permissions/guards/permission.guard';
 import { RequirePermission } from '../permissions/decorators/require-permission.decorator';
 import { LotsQueryDto } from './dto/lots-query.dto';
+import { LotBlockService } from './lot-block.service';
+import { BlockLotDto, UnblockLotDto } from './dto/lot-block.dto';
 
 type AuthedRequest = Request & { user: AccessUser };
 const OptionalUuid = new ParseUUIDPipe({ optional: true });
@@ -37,6 +39,7 @@ export class LotsController {
   constructor(
     private readonly service: LotsService,
     private readonly access: WarehouseAccessService,
+    private readonly blocks: LotBlockService,
   ) {}
 
   private async scopeOf(req: AuthedRequest, warehouseId?: string): Promise<WarehouseScope> {
@@ -108,6 +111,36 @@ export class LotsController {
   @RequirePermission('lots', 'remove')
   remove(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.remove(id);
+  }
+
+  /**
+   * Bloquea el lote para salidas, con motivo. Permiso `lots.approve`
+   * ("Bloquear / liberar"): por defecto ADMIN y MANAGER, y se le puede dar a un
+   * operador desde Permisos — por eso `@Roles` lo incluye como techo.
+   */
+  @Post(':id/block')
+  @HttpCode(200)
+  @Roles('ADMIN', 'MANAGER', 'OPERATOR')
+  @RequirePermission('lots', 'approve')
+  block(@Param('id', ParseUUIDPipe) id: string, @Body() dto: BlockLotDto, @Req() req: AuthedRequest) {
+    return this.blocks.block(id, dto, req.user.userId);
+  }
+
+  /** Libera un lote bloqueado, con el porqué. Mismo permiso que bloquear. */
+  @Post(':id/unblock')
+  @HttpCode(200)
+  @Roles('ADMIN', 'MANAGER', 'OPERATOR')
+  @RequirePermission('lots', 'approve')
+  unblock(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UnblockLotDto, @Req() req: AuthedRequest) {
+    return this.blocks.unblock(id, dto, req.user.userId);
+  }
+
+  /** Bloqueos y liberaciones del lote. Lo ve quien puede ver lotes. */
+  @Get(':id/block-history')
+  @Roles('ADMIN', 'MANAGER', 'OPERATOR', 'AUDITOR')
+  @RequirePermission('lots', 'read')
+  blockHistory(@Param('id', ParseUUIDPipe) id: string) {
+    return this.blocks.history(id);
   }
 
   /** Reconcilia stockActual de un lote específico desde sus pallets reales. */

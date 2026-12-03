@@ -7,6 +7,7 @@ import ProductCatalogModal from "../components/ProductCatalogModal";
 import LocationPicker, { type LocationSessionUsage } from "../components/LocationPicker";
 import CorregirMovimientoForm from "./CorregirMovimientoForm";
 import InventoryAdjustmentPage from "./InventoryAdjustment";
+import { lotBlockSummary } from "../api/lots";
 import { useLocation } from "react-router-dom";
 import { ABRIR_AJUSTES_PENDIENTES } from "../components/PendingApprovalsBell";
 import {
@@ -2259,7 +2260,9 @@ export default function MovementsPage() {
               ) : (
                 <div style={{ display: "grid", gap: 8 }}>
                   {fefoRows.map((row, lotIdx) => {
-                    const blocked = row.lot.status === "PENDING_REGULARIZATION";
+                    const provisorio = row.lot.status === "PENDING_REGULARIZATION";
+                    const loteBloqueado = row.lot.status === "BLOQUEADO";
+                    const blocked = provisorio || loteBloqueado;
                     const availPallets = row.lot.pallets;
                     const availQty = sumQuantities(availPallets.map((p) => p.quantity));
                     const selPallets = availPallets.filter((p) => row.selectedIds.has(p.id));
@@ -2286,8 +2289,11 @@ export default function MovementsPage() {
                             {row.lot.sapLot && sapLotApplies(activeWarehouse, product) && (
                               <span style={{ fontSize: 11, color: "var(--primary)", fontWeight: 600, fontFamily: "monospace" }}>{row.lot.sapLot}</span>
                             )}
-                            {blocked && (
+                            {provisorio && (
                               <span className="badge badge--adj-out" style={{ fontSize: 10 }}>PROVISORIO — bloqueado</span>
+                            )}
+                            {loteBloqueado && (
+                              <span className="badge badge--adj-out" style={{ fontSize: 10 }} title={lotBlockSummary(row.lot)}>LOTE BLOQUEADO</span>
                             )}
                           </div>
                           <div style={{ display: "flex", gap: 14, alignItems: "center", fontSize: 12 }}>
@@ -2325,7 +2331,11 @@ export default function MovementsPage() {
                           {/* Atajo FEFO — acción explícita: solo actúa al hacer clic. */}
                           <div>
                             {blocked ? (
-                              <span style={{ fontSize: 12, color: "var(--muted)" }}>Pendiente de regularización — no se puede despachar</span>
+                              <span style={{ fontSize: 12, color: "var(--muted)" }}>
+                                {loteBloqueado
+                                  ? `Bloqueado: ${lotBlockSummary(row.lot)} — no se puede despachar`
+                                  : "Pendiente de regularización — no se puede despachar"}
+                              </span>
                             ) : (
                               <div style={{ display: "grid", gap: 4 }}>
                                 <span style={{ fontSize: 10, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase" }}>

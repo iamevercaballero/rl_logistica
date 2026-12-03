@@ -1,4 +1,6 @@
 import { fmtDate, fmtDateTime, fmtGeneratedAt } from "../utils/dateFormat";
+import type { BlockedLotRow } from "../api/reports";
+import { LOT_BLOCK_REASON_LABEL, type LotBlockReason } from "../api/lots";
 
 import ExcelJS from "exceljs";
 import type { StockItemRow, ReportMovementRow, DailyStockRow, ReportTraceEvent, FreshnessRow } from "../api/reports";
@@ -117,7 +119,7 @@ export async function exportStockExcel(
   data: StockItemRow[],
   filename = "stock-report",
 ): Promise<void> {
-  const COL_COUNT = 7;
+  const COL_COUNT = 9;
   const wb = buildBaseWorkbook();
   const ws = wb.addWorksheet("Stock Actual");
 
@@ -127,12 +129,14 @@ export async function exportStockExcel(
     { key: "depot",    width: 26 },
     { key: "location", width: 18 },
     { key: "qty",      width: 16 },
+    { key: "blocked",  width: 14 },
+    { key: "avail",    width: 14 },
     { key: "unit",     width: 10 },
     { key: "updated",  width: 22 },
   ];
 
   addReportHeader(ws, "Reporte de Stock Actual", COL_COUNT);
-  applyHeaderRow(ws.addRow([]), ["Código", "Material", "Depósito", "Ubicación", "Cantidad", "UM", "Actualizado"]);
+  applyHeaderRow(ws.addRow([]), ["Código", "Material", "Depósito", "Ubicación", "Cantidad", "Bloqueado", "Disponible", "UM", "Actualizado"]);
 
   let rowCount = 0;
   data.forEach((r, i) => {
@@ -142,13 +146,18 @@ export async function exportStockExcel(
       r.warehouse?.name ?? "-",
       r.location?.code ?? "-",
       r.currentQuantity,
+      r.blockedQuantity ?? 0,
+      r.availableQuantity ?? r.currentQuantity,
       r.material.unitOfMeasure ?? "",
       fmtDateTime(r.updatedAt),
     ]);
     styleDataRow(row, i, COL_COUNT);
-    row.getCell(5).alignment = { horizontal: "right" };
-    row.getCell(5).numFmt = quantityNumFmt(Number(r.currentQuantity));
-    row.getCell(6).alignment = { horizontal: "center" };
+    for (const [col, v] of [[5, r.currentQuantity], [6, r.blockedQuantity ?? 0], [7, r.availableQuantity ?? r.currentQuantity]] as const) {
+      row.getCell(col).alignment = { horizontal: "right" };
+      row.getCell(col).numFmt = quantityNumFmt(Number(v));
+    }
+    if ((r.blockedQuantity ?? 0) > 0) row.getCell(6).font = { bold: true, color: { argb: "FF991B1B" } };
+    row.getCell(8).alignment = { horizontal: "center" };
     rowCount++;
   });
 
@@ -678,4 +687,33 @@ export async function exportTrazabilidadExcel(
 export function quantityNumFmt(value: number): string {
   const decimals = Math.min(3, (String(value).split(".")[1] ?? "").length);
   return decimals === 0 ? "#,##0" : `#,##0.${"0".repeat(decimals)}`;
+}
+
+/** Reportes → Lotes bloqueados. */
+export async function exportBlockedLotsExcel(data: BlockedLotRow[], filename = "lotes-bloqueados"): Promise<void> {
+  const HEADERS = ["Lote", "Lote SAP", "Material", "Motivo", "Nota", "Bloqueado por", "Desde", "Días", "Stock", "UM", "Palets", "Ubicaciones"];
+  const COL_COUNT = HEADERS.length;
+  const wb = buildBaseWorkbook();
+  const ws = wb.addWorksheet("Lotes bloqueados");
+  ws.columns = [16, 16, 40, 18, 36, 16, 20, 8, 14, 8, 8, 24].map((width) => ({ width }));
+  addReportHeader(ws, "Lotes bloqueados", COL_COUNT);
+  applyHeaderRow(ws.addRow([]), HEADERS);
+
+  data.forEach((r, i) => {
+    const row = ws.addRow([
+      r.lotCode, r.sapLot ?? "-", `${r.material.code} - ${r.material.description}`,
+      LOT_BLOCK_REASON_LABEL[r.blockedReason as LotBlockReason] ?? "Sin motivo registrado",
+      r.blockedNote ?? "-", r.blockedBy ?? "-", r.blockedAt ? fmtDateTime(r.blockedAt) : "-",
+      r.daysBlocked ?? "-", r.quantity, r.material.unitOfMeasure ?? "", r.pallets, r.locations ?? "-",
+    ]);
+    styleDataRow(row, i, COL_COUNT);
+    row.getCell(9).alignment = { horizontal: "right" };
+    row.getCell(9).numFmt = quantityNumFmt(r.quantity);
+    for (const col of [8, 10, 11]) row.getCell(col).alignment = { horizontal: "center" };
+  });
+
+  ws.views = [{ state: "frozen", ySplit: 3 }];
+  ws.autoFilter = { from: { row: 3, column: 1 }, to: { row: 3, column: COL_COUNT } };
+  addBrandFooter(ws, 3 + data.length);
+  await downloadWorkbook(wb, filename);
 }

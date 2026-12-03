@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { useLocation } from "react-router-dom";
+import BlockedLotsTab from "../components/reports/BlockedLotsTab";
 import {
   fmtDate,
   fmtDateTime,
@@ -74,6 +76,21 @@ const STOCK_COLUMNS = [
       return `${info.getValue().toLocaleString("es-PY")} ${r.material.unitOfMeasure ?? ""}`.trim();
     },
   }),
+  // Lo bloqueado no se puede despachar: se muestra aparte del disponible.
+  stockColHelper.accessor((r) => r.blockedQuantity ?? 0, {
+    id: "bloqueado",
+    header: "Bloqueado",
+    meta: { align: "right" as const },
+    cell: (info) => info.getValue() > 0
+      ? <span style={{ color: "var(--danger)", fontWeight: 700 }} title="En lotes bloqueados: no se puede despachar">{info.getValue().toLocaleString("es-PY")}</span>
+      : <span style={{ color: "var(--muted)" }}>—</span>,
+  }),
+  stockColHelper.accessor((r) => r.availableQuantity ?? r.currentQuantity, {
+    id: "disponible",
+    header: "Disponible",
+    meta: { align: "right" as const },
+    cell: (info) => <strong>{info.getValue().toLocaleString("es-PY")}</strong>,
+  }),
   stockColHelper.accessor("updatedAt", {
     header: "Actualizado",
     meta: { align: "right" as const, noFilter: true },
@@ -115,7 +132,7 @@ function VoidBadge({ voidStatus }: { voidStatus?: "NONE" | "VOID_PENDING" | "VOI
   return null;
 }
 
-type Tab = "stock" | "movimientos" | "lotes" | "entradas" | "diario" | "salidas" | "trazabilidad" | "frescura" | "almacen";
+type Tab = "stock" | "movimientos" | "lotes" | "bloqueados" | "entradas" | "diario" | "salidas" | "trazabilidad" | "frescura" | "almacen";
 
 type MovementFilters = {
   warehouseId: string;
@@ -169,7 +186,9 @@ export default function ReportsPage() {
   const { toast } = useToast();
   const qc = useQueryClient();
 
-  const [activeTab, setActiveTab] = useState<Tab>("stock");
+  // El Dashboard puede abrir una pestaña puntual (p. ej. Lotes bloqueados).
+  const pestanaPedida = (useLocation().state as { tab?: Tab } | null)?.tab;
+  const [activeTab, setActiveTab] = useState<Tab>(pestanaPedida ?? "stock");
 
   // Historial tab
   const [filters, setFilters] = useState<MovementFilters>(initialFilters);
@@ -400,6 +419,7 @@ export default function ReportsPage() {
     { key: "stock",        label: "Stock actual"     },
     { key: "movimientos",  label: "Historial"        },
     { key: "lotes",        label: "Lotes & SAP"      },
+    { key: "bloqueados",   label: "Lotes bloqueados" },
     { key: "entradas",     label: "Entradas"         },
     { key: "diario",       label: "Control diario"   },
     { key: "salidas",      label: "Salidas"          },
@@ -565,6 +585,12 @@ export default function ReportsPage() {
                 <span className="badge">Materiales: <strong>{stock.totalMaterials}</strong></span>
                 <span className="badge">Posiciones: <strong>{stock.stockRows}</strong></span>
                 <span className="badge">Cantidad total: <strong>{stock.totalQuantity.toLocaleString("es-PY")}</strong></span>
+                {(stock.totalBlocked ?? 0) > 0 && (
+                  <button type="button" className="badge" onClick={() => setActiveTab("bloqueados")}
+                    title="Ver los lotes bloqueados" style={{ cursor: "pointer", color: "var(--danger)", borderColor: "var(--danger)" }}>
+                    Bloqueado: <strong>{stock.totalBlocked!.toLocaleString("es-PY")}</strong> →
+                  </button>
+                )}
               </div>
               <DataTable
                 data={stock.items}
@@ -1607,6 +1633,8 @@ export default function ReportsPage() {
       )}
 
       {/* ── Tab: KPIs de Almacén (ocupación / rotación / dwell-time) ── */}
+      {activeTab === "bloqueados" && <BlockedLotsTab />}
+
       {activeTab === "almacen" && (
         <div style={{ display: "grid", gap: 22 }}>
 

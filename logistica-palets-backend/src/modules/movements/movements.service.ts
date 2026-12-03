@@ -1,3 +1,4 @@
+import { LOT_STATUS_BLOCKED, lotBlockedExitMessage } from '../lots/lot-block';
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { DataSource, EntityManager, In, IsNull } from 'typeorm';
 import { readUploadedTable, rowNumberOf } from '../../common/spreadsheet';
@@ -825,6 +826,22 @@ export class MovementsService {
                   `El lote "${palletLot.lotCode}" está pendiente de regularización. Regularizá el lote antes de despachar.`,
                 );
               }
+              // Bloqueo de lote: frena las salidas, no los ajustes de salida
+              // (dar de baja un lote retenido por merma o destrucción es un caso
+              // real y ya pasa por aprobación). Se vuelve a verificar con el lote
+              // trabado en `updateLotStock`, por si lo bloquean en este instante.
+              if (dto.type === 'EXIT' && palletLot?.status === LOT_STATUS_BLOCKED) {
+                throw new BadRequestException(
+                  lotBlockedExitMessage(palletLot, await this.nombreDeUsuario(manager, palletLot.blockedById)),
+                );
+              }
+              // Un palet retenido o dañado no aparece en la pantalla de salida,
+              // pero mandado directo por la API se despachaba igual.
+              if (dto.type === 'EXIT' && (pallet.status === 'BLOCKED' || pallet.status === 'DAMAGED')) {
+                throw new BadRequestException(
+                  `El palet ${pallet.code} está ${pallet.status === 'BLOCKED' ? 'bloqueado' : 'marcado como dañado'} y no se puede despachar.`,
+                );
+              }
 
               // Tope por saldo del palet: sin esto el stock se descuenta por la cantidad
               // pedida mientras el palet solo baja lo que tiene, y las tres contabilidades
@@ -986,7 +1003,7 @@ export class MovementsService {
             await manager.save(detail);
             // TRANSFER only moves pallets between locations; lot.stockActual must NOT change
             if (dto.type !== 'TRANSFER') {
-              await this.updateLotStock(manager, resolvedLotId, isIncrease ? item.quantity : -item.quantity);
+              await this.updateLotStock(manager, resolvedLotId, isIncrease ? item.quantity : -item.quantity, dto.type === 'EXIT');
             }
           }
         }
@@ -1010,7 +1027,7 @@ export class MovementsService {
         }
 
       } else if (dto.lotId) {
-        await this.updateLotStock(manager, dto.lotId, isIncrease ? totalQty : -totalQty);
+        await this.updateLotStock(manager, dto.lotId, isIncrease ? totalQty : -totalQty, dto.type === 'EXIT');
       }
 
       return {
@@ -1904,6 +1921,11 @@ export class MovementsService {
             throw new BadRequestException(`Cantidad inválida en el pallet ${pallet.code}.`);
           }
           const exitDelta = roundQuantity(pe.newQuantity - takenInThisExit);
+          // Corregir una salida para sacar MÁS de un lote bloqueado sería
+          // despacharlo por otra vía. Bajar lo que salió sí se permite.
+          if (exitDelta > 0 && lot.status === LOT_STATUS_BLOCKED) {
+            throw new BadRequestException(lotBlockedExitMessage(lot, await this.nombreDeUsuario(this.dataSource.manager, lot.blockedById)));
+          }
           if (exitDelta > 0) {
             // Se despachó más de lo registrado: sacar la diferencia del pallet (debe alcanzar el saldo).
             if (roundQuantity(exitDelta - pallet.quantity) > 0) {
@@ -2690,7 +2712,12 @@ export class MovementsService {
     return lot;
   }
 
-  private async updateLotStock(manager: EntityManager, lotId: string, delta: number) {
+  /**
+   * `esDespacho`: la operación es una SALIDA. Con el lote ya trabado se verifica
+   * que no esté bloqueado: un bloqueo que entra mientras la salida está en curso
+   * la espera o la frena acá, nunca pasa por el costado.
+   */
+  private async updateLotStock(manager: EntityManager, lotId: string, delta: number, esDespacho = false) {
     const repo = manager.getRepository(Lot);
     // Lock pesimista vía QueryBuilder: dos movimientos que tocan el mismo lote se
     // serializan. Se usa QB (no findOne) porque Lot tiene un @ManyToOne(Product)
@@ -2701,6 +2728,10 @@ export class MovementsService {
       .where('lot.id = :id', { id: lotId })
       .getOne();
     if (!lot) return;
+
+    if (esDespacho && lot.status === LOT_STATUS_BLOCKED) {
+      throw new BadRequestException(lotBlockedExitMessage(lot, await this.nombreDeUsuario(manager, lot.blockedById)));
+    }
 
     const nuevo = roundQuantity(lot.stockActual + delta);
 
@@ -2731,6 +2762,13 @@ export class MovementsService {
   }
 
   private parseNumber(value: unknown) { return Number(value) || 0; }
+
+  /** Nombre de usuario para los mensajes; `null` si no se encuentra. */
+  private async nombreDeUsuario(manager: EntityManager, userId?: string | null): Promise<string | null> {
+    if (!userId) return null;
+    const [fila] = (await manager.query(`SELECT username FROM users WHERE id = $1`, [userId])) as Array<{ username: string }>;
+    return fila?.username ?? null;
+  }
 
   // value es un día calendario elegido por el usuario en un filtro: se ancla
   // a medianoche en Asunción (no UTC), igual que se guardan los timestamps
@@ -2835,7 +2873,7 @@ export class MovementsService {
       .where('pallet.status IN (:...statuses)', { statuses: [...OPERABLE_PALLET_STATUSES] })
       .andWhere('pallet.quantity > 0')
       .andWhere('lot."productId" = :productId', { productId })
-      .andWhere("lot.status != 'PENDING_REGULARIZATION'")
+      .andWhere('lot.status NOT IN (:...lotesFrenados)', { lotesFrenados: ['PENDING_REGULARIZATION', LOT_STATUS_BLOCKED] })
       .orderBy("COALESCE(lot.\"fechaVencimiento\", '9999-12-31')", 'ASC')
       .addOrderBy('pallet."createdAt"', 'ASC');
 
@@ -2894,7 +2932,7 @@ export class MovementsService {
       });
       await manager.save(detail);
 
-      await this.updateLotStock(manager, pallet.lotId, -take);
+      await this.updateLotStock(manager, pallet.lotId, -take, true);
       // Redondeo obligado: sin esto el residuo de coma flotante deja `remaining`
       // en ~1e-13 y la salida completa se rechaza como "stock insuficiente".
       remaining = roundQuantity(remaining - take);

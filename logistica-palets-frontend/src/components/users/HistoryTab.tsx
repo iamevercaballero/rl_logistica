@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getUserAuditLog, type UserAuditAction, type UserAuditEntry } from "../../api/users";
 import { listWarehouses, warehouseLabel } from "../../api/warehouses";
 import { fmtDateTimeLong } from "../../utils/dateFormat";
-import { ACTION_LABELS, ALL_PERMISSION_MODULES, type PermissionAction } from "./permissionsCatalog";
+import { actionLabel, ALL_PERMISSION_MODULES, type PermissionAction } from "./permissionsCatalog";
 
 type Props = {
   userId: string;
@@ -51,8 +51,7 @@ export default function HistoryTab({ userId, actorNames }: Props) {
       case "PERMISSION_REVOKED": {
         if (!entry.field) return null;
         const [mod, action] = entry.field.split(":");
-        const actionLabel = ACTION_LABELS[action as PermissionAction] ?? action;
-        return `${moduleLabel(mod)} · ${actionLabel}`;
+        return `${moduleLabel(mod)} · ${actionLabel(mod, action as PermissionAction)}`;
       }
       default:
         return null;

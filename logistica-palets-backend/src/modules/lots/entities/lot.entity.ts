@@ -61,6 +61,23 @@ export class Lot {
    */
   @Column({ type: 'varchar', default: 'NORMAL' })
   status: string;
+
+  /*
+   * Bloqueo vigente (sólo con status BLOQUEADO; se limpian al liberar). El
+   * historial completo de bloqueos y liberaciones vive en la bitácora
+   * (document_events, entityType 'LOT'). Ver `lot-block.ts`.
+   */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  blockedReason?: string | null;
+
+  @Column({ type: 'text', nullable: true })
+  blockedNote?: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  blockedAt?: Date | null;
+
+  @Column({ type: 'uuid', nullable: true })
+  blockedById?: string | null;
 }
 
 /** Lote dado de baja conservando su historia. Lo fija `LotsService.remove`. */

@@ -1,3 +1,4 @@
+import { LOT_STATUS_BLOCKED } from './lot-block';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -308,6 +309,11 @@ export class LotsService {
 
   async update(id: string, dto: UpdateLotDto) {
     const lot = await this.findOne(id);
+    if (lot.status === LOT_STATUS_BLOCKED && dto.status !== undefined && dto.status !== lot.status) {
+      throw new BadRequestException(
+        `El lote "${lot.lotCode}" está bloqueado. Para liberarlo usá "Liberar" en Lotes: queda registrado quién y por qué.`,
+      );
+    }
     // Asignar un lote SAP a un material que no los usa se rechaza. Limpiarlo o
     // dejarlo como está siempre se permite: el histórico es del lote, no del
     // material, y cambiar la configuración no lo borra.

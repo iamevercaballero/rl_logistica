@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { deleteLot, listLots, updateLot, type Lot } from "../api/lots";
+import { deleteLot, listLots, lotBlockSummary, updateLot, type Lot } from "../api/lots";
+import LotBlockModal from "../components/lots/LotBlockModal";
 import SearchField from "../design-system/SearchField";
 import { matchesInventorySearch } from "../utils/inventorySearch";
 import { INVENTORY_SEARCH } from "../utils/searchFields";
@@ -213,10 +214,13 @@ export default function LotsPage() {
   // "Lotes → Editar" ve el botón (ver `auth/permissions.ts`).
   const allowEdit = can(user, "lots", "update");
   const allowDelete = can(user, "lots", "remove");
+  const allowBlock = can(user, "lots", "approve");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState("");
+  const [soloBloqueados, setSoloBloqueados] = useState(false);
+  const [blockingLot, setBlockingLot] = useState<Lot | null>(null);
   const [expandedLotId, setExpandedLotId] = useState<string | null>(null);
 
   const [editingLot, setEditingLot] = useState<Lot | null>(null);
@@ -250,7 +254,11 @@ export default function LotsPage() {
     return m;
   }, [locationsQ.data]);
 
-  const filtered = useMemo(() => (lotsQ.data ?? []).filter((i) => matchesInventorySearch(i, search)), [lotsQ.data, search]);
+  const filtered = useMemo(
+    () => (lotsQ.data ?? []).filter((i) => matchesInventorySearch(i, search) && (!soloBloqueados || i.status === "BLOQUEADO")),
+    [lotsQ.data, search, soloBloqueados],
+  );
+  const bloqueadosCount = useMemo(() => (lotsQ.data ?? []).filter((i) => i.status === "BLOQUEADO").length, [lotsQ.data]);
 
   // Render de a 50 filas: la tabla metía la lista entera en el DOM.
   const { visibles: filasVisibles, info: paginaInfo, setPagina } = usePaginacionLocal(filtered);
@@ -333,6 +341,8 @@ export default function LotsPage() {
       </div>
 
       {/* Edit modal */}
+      {blockingLot && <LotBlockModal lot={blockingLot} onClose={() => setBlockingLot(null)} />}
+
       {editingLot && (
         <div className="modal-overlay" onClick={(e) => e.target === e.currentTarget && setEditingLot(null)}>
           <div className="modal" style={{ width: "100%", maxWidth: 480, overflowY: "auto", maxHeight: "90vh" }}>
@@ -421,6 +431,10 @@ export default function LotsPage() {
           {search && (
             <button className="btn" onClick={() => setSearch("")}>Limpiar</button>
           )}
+          <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: soloBloqueados ? "var(--danger)" : "var(--muted)", cursor: "pointer" }}>
+            <input type="checkbox" checked={soloBloqueados} onChange={(e) => { setSoloBloqueados(e.target.checked); setPagina(1); }} />
+            Solo bloqueados{bloqueadosCount > 0 ? ` (${bloqueadosCount})` : ""}
+          </label>
           <span style={{ fontSize: 13, color: "var(--muted)", marginLeft: "auto" }}>
             {filtered.length} lote{filtered.length !== 1 ? "s" : ""}
           </span>
@@ -453,7 +467,7 @@ export default function LotsPage() {
                   <th scope="col">F. Fabricación</th>
                   <th scope="col">F. Vencimiento</th>
                   <th scope="col">En stock</th>
-                  <th scope="col" style={{ width: 120 }} />
+                  <th scope="col" style={{ width: 200 }} />
                 </tr>
               </thead>
               <tbody>
@@ -474,6 +488,12 @@ export default function LotsPage() {
                         <td>
                           <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                             <span style={{ fontWeight: 600 }}>{item.lotCode}</span>
+                            {item.status === "BLOQUEADO" && (
+                              <span title={`Bloqueado para salidas: ${lotBlockSummary(item)}`}
+                                style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 999, background: "rgba(239,68,68,0.10)", color: "var(--danger)", border: "1px solid rgba(239,68,68,0.30)", whiteSpace: "nowrap" }}>
+                                Bloqueado
+                              </span>
+                            )}
                             {item.status === "PENDING_REGULARIZATION" && (
                               <span style={{ fontSize: 10, fontWeight: 700, padding: "1px 6px", borderRadius: 999, background: "rgba(245,158,11,0.10)", color: "var(--warning)", border: "1px solid rgba(245,158,11,0.28)", whiteSpace: "nowrap" }}>
                                 Pend. regularizar
@@ -531,6 +551,16 @@ export default function LotsPage() {
                                 aria-label={`Editar lote ${item.lotCode}`}
                               >
                                 Editar
+                              </button>
+                            )}
+                            {allowBlock && (item.status === "BLOQUEADO" || item.status === "NORMAL" || !item.status) && (
+                              <button
+                                className="btn"
+                                style={{ fontSize: 12, padding: "2px 10px", height: 28, color: item.status === "BLOQUEADO" ? "var(--success)" : "var(--danger)" }}
+                                onClick={() => setBlockingLot(item)}
+                                aria-label={`${item.status === "BLOQUEADO" ? "Liberar" : "Bloquear"} lote ${item.lotCode}`}
+                              >
+                                {item.status === "BLOQUEADO" ? "Liberar" : "Bloquear"}
                               </button>
                             )}
                             {allowDelete && (

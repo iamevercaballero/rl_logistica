@@ -1,4 +1,6 @@
 import { fmtDate, fmtDateTime, fmtGeneratedAt } from "../utils/dateFormat";
+import type { BlockedLotRow } from "../api/reports";
+import { LOT_BLOCK_REASON_LABEL, type LotBlockReason } from "../api/lots";
 
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
@@ -91,21 +93,31 @@ export function exportStockPDF(data: StockItemRow[], filename = "stock-report"):
   autoTable(doc, {
     ...baseStyles,
     startY,
-    head: [["Código", "Material", "Depósito", "Ubicación", "Cantidad", "Actualizado"]],
+    head: [["Código", "Material", "Depósito", "Ubicación", "Cantidad", "Bloqueado", "Disponible", "Actualizado"]],
     body: data.map((r) => [
       r.material.code,
       r.material.description,
       r.warehouse?.name ?? "-",
       r.location?.code ?? "-",
       `${r.currentQuantity.toLocaleString("es-PY")} ${r.material.unitOfMeasure ?? ""}`.trim(),
+      (r.blockedQuantity ?? 0) > 0 ? (r.blockedQuantity ?? 0).toLocaleString("es-PY") : "-",
+      (r.availableQuantity ?? r.currentQuantity).toLocaleString("es-PY"),
       fmtDateTime(r.updatedAt),
     ]),
     columnStyles: {
-      0: { cellWidth: 28 },
-      2: { cellWidth: 36 },
+      0: { cellWidth: 26 },
+      2: { cellWidth: 34 },
       3: { cellWidth: 22 },
       4: { halign: "right", cellWidth: 26 },
-      5: { halign: "center", cellWidth: 28 },
+      5: { halign: "right", cellWidth: 22 },
+      6: { halign: "right", cellWidth: 22 },
+      7: { halign: "center", cellWidth: 28 },
+    },
+    didParseCell: (cell) => {
+      if (cell.section === "body" && cell.column.index === 5 && cell.cell.raw !== "-") {
+        cell.cell.styles.textColor = [153, 27, 27];
+        cell.cell.styles.fontStyle = "bold";
+      }
     },
   });
 
@@ -446,4 +458,38 @@ export function exportPalletHistoryPDF(
 
   addPageNumbers(doc);
   doc.save(filename ?? `trazabilidad-${palletCode}.pdf`);
+}
+
+/** Reportes → Lotes bloqueados. */
+export function exportBlockedLotsPDF(data: BlockedLotRow[], filename = "lotes-bloqueados"): void {
+  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const startY = addDocHeader(doc, "Lotes bloqueados");
+  autoTable(doc, {
+    ...baseStyles,
+    startY,
+    head: [["Lote", "Material", "Motivo", "Bloqueado por", "Desde", "Días", "Stock", "Pal.", "Ubicaciones"]],
+    body: data.map((r) => [
+      r.sapLot ? `${r.lotCode}\n${r.sapLot}` : r.lotCode,
+      `${r.material.code} · ${r.material.description}`,
+      `${LOT_BLOCK_REASON_LABEL[r.blockedReason as LotBlockReason] ?? "Sin motivo registrado"}${r.blockedNote ? ` — ${r.blockedNote}` : ""}`,
+      r.blockedBy ?? "-",
+      r.blockedAt ? fmtDateTime(r.blockedAt) : "-",
+      r.daysBlocked != null ? String(r.daysBlocked) : "-",
+      `${r.quantity.toLocaleString("es-PY")} ${r.material.unitOfMeasure ?? ""}`.trim(),
+      String(r.pallets),
+      r.locations ?? "-",
+    ]),
+    columnStyles: {
+      0: { cellWidth: 26 },
+      1: { cellWidth: 60 },
+      2: { cellWidth: 60 },
+      3: { cellWidth: 24 },
+      4: { cellWidth: 26 },
+      5: { halign: "center", cellWidth: 12 },
+      6: { halign: "right", cellWidth: 24 },
+      7: { halign: "center", cellWidth: 10 },
+    },
+  });
+  addPageNumbers(doc);
+  doc.save(`${filename}.pdf`);
 }

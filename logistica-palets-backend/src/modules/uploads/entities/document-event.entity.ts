@@ -18,6 +18,8 @@ export const documentEventTypes = [
   'CARGA_INICIAL_REVERTIDA', // Un ajuste de la carga inicial fue eliminado por el revert
   'NOTA_IMPRESA',        // Nota RLNE/RLNS impresa o descargada
   'INSPECCION',          // Inspección de vehículo registrada
+  'LOTE_BLOQUEADO',      // Lote bloqueado para salidas (entityType LOT)
+  'LOTE_LIBERADO',       // Lote liberado (entityType LOT)
 ] as const;
 
 export type DocumentEventType = (typeof documentEventTypes)[number];

@@ -1,3 +1,4 @@
+import { indexBlockedStock, queryBlockedLots, queryBlockedStockByPosition } from './blocked-lots.report';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -8,7 +9,7 @@ import { DailyStockQueryDto } from './dto/daily-stock-query.dto';
 import { DifferencesSapQueryDto } from './dto/differences-sap-query.dto';
 import { UpsertSapStockDto } from './dto/upsert-sap-stock.dto';
 import { SapStockSnapshot } from './entities/sap-stock.entity';
-import { roundQuantity } from '../../common/quantity';
+import { roundQuantity, sumQuantities } from '../../common/quantity';
 import { CacheService } from '../cache/cache.service';
 import type { WarehouseScope } from '../warehouses/warehouse-access.service';
 import { movementLotSearchPredicate } from '../../common/movement-lot-search';
@@ -26,10 +27,12 @@ export type StockReport = {
   totalMaterials: number;
   stockRows: number;
   totalQuantity: number;
+  /** Parte del total que está en lotes BLOQUEADO (no despachable). */
+  totalBlocked: number;
   byWarehouse: { warehouseId: string | null; warehouseName: string | null; quantity: number }[];
   byMaterial: {
     productId: string; code: string; description: string;
-    unitOfMeasure: string | null; quantity: number;
+    unitOfMeasure: string | null; quantity: number; blockedQuantity: number;
   }[];
   items: unknown[];
 };
@@ -46,6 +49,9 @@ export type KpisReport = {
   pendingRegularizations: number;
   expiringLots: number;
   expiringCritical: number;
+  /** Lotes BLOQUEADO con stock en el alcance, y cuánto suman. */
+  blockedLots: number;
+  blockedQuantity: number;
   stockByWarehouse: { warehouseId: string | null; warehouseName: string | null; quantity: number }[];
 };
 
@@ -442,7 +448,7 @@ export class ReportsService {
     if (scope) qb.andWhere('s."warehouseId" IN (:...scopeIds)', { scopeIds: scope });
     if (query.locationId) qb.andWhere('s."locationId" = :locationId', { locationId: query.locationId });
 
-    const [items, totalsRaw, byWarehouse, byMaterial] = await Promise.all([
+    const [items, totalsRaw, byWarehouse, byMaterial, bloqueado] = await Promise.all([
       qb.clone().orderBy('p.code', 'ASC').getRawMany(),
       qb.clone()
         .select('COUNT(DISTINCT s.id)', 'stockRows')
@@ -469,12 +475,17 @@ export class ReportsService {
         .addGroupBy('p."unitOfMeasure"')
         .orderBy('p.code', 'ASC')
         .getRawMany(),
+      queryBlockedStockByPosition(this.dataSource, scope, query.locationId),
     ]);
+
+    // `stocks` no sabe de lotes: lo bloqueado sale de los palets y se cruza fila a fila.
+    const { porPosicion: bloqueadoPorPosicion, porMaterial: bloqueadoPorMaterial, total: totalBlocked } = indexBlockedStock(bloqueado);
 
     const stockResult: StockReport = {
       totalMaterials: this.parseNumber(totalsRaw?.materials),
       stockRows: this.parseNumber(totalsRaw?.stockRows),
       totalQuantity: this.parseNumber(totalsRaw?.totalQuantity),
+      totalBlocked,
       byWarehouse: byWarehouse.map((row) => ({
         warehouseId: row.warehouseId,
         warehouseName: row.warehouseName,
@@ -486,25 +497,31 @@ export class ReportsService {
         description: row.productDescription,
         unitOfMeasure: row.unitOfMeasure,
         quantity: this.parseNumber(row.quantity),
+        blockedQuantity: bloqueadoPorMaterial.get(row.productId) ?? 0,
       })),
-      items: items.map((row) => ({
-        id: row.id,
-        currentQuantity: this.parseNumber(row.currentQuantity),
-        updatedAt: row.updatedAt,
-        material: {
-          id: row.productId,
-          code: row.productCode,
-          description: row.productDescription,
-          unitOfMeasure: row.unitOfMeasure,
-        },
-        warehouse: row.warehouseId ? { id: row.warehouseId, name: row.warehouseName } : null,
-        location: row.locationId ? { id: row.locationId, code: row.locationCode } : null,
-      })),
+      items: items.map((row) => {
+        const currentQuantity = this.parseNumber(row.currentQuantity);
+        // Nunca más bloqueado que la fila: un desfase celda/palets lo marca "Salud del inventario".
+        const blockedQuantity = Math.min(currentQuantity, bloqueadoPorPosicion.get(`${row.productId}|${row.locationId}`) ?? 0);
+        return {
+          id: row.id, currentQuantity, blockedQuantity,
+          availableQuantity: roundQuantity(currentQuantity - blockedQuantity),
+          updatedAt: row.updatedAt,
+          material: { id: row.productId, code: row.productCode, description: row.productDescription, unitOfMeasure: row.unitOfMeasure },
+          warehouse: row.warehouseId ? { id: row.warehouseId, name: row.warehouseName } : null,
+          location: row.locationId ? { id: row.locationId, code: row.locationCode } : null,
+        };
+      }),
     };
 
     // Cache for 30 s — invalidated by MovementsService on any stock change
     void this.cache.set(cacheKey, stockResult, 30);
     return stockResult;
+  }
+
+  /** Lotes bloqueados con su stock en el alcance — ver `blocked-lots.report.ts`. */
+  blockedLots(scope: WarehouseScope = null) {
+    return queryBlockedLots(this.dataSource, scope);
   }
 
   /** Depósitos del alcance, para rotularlos en encabezados de reportes/exportaciones. */
@@ -950,6 +967,7 @@ export class ReportsService {
       stockByWarehouseRaw,
       pendingRaw,
       expiringRaw,
+      bloqueados,
     ] = await Promise.all([
       // Current stock totals
       scoped(
@@ -1030,7 +1048,10 @@ export class ReportsService {
           .limit(50),
         'ploc."warehouseId" IN (:...scopeIds)',
       ).getRawMany(),
+
+      this.blockedLots(scope),
     ]);
+    const bloqueadosConStock = bloqueados.filter((b) => b.quantity > 0);
 
     const currentMov = this.parseNumber(movementsRaw?.movementsInRange);
     const prevMov = this.parseNumber(prevMovementsRaw?.prevMovements);
@@ -1058,6 +1079,8 @@ export class ReportsService {
       pendingRegularizations: this.parseNumber(pendingRaw?.pending),
       expiringLots: expiringRaw.length,
       expiringCritical,
+      blockedLots: bloqueadosConStock.length,
+      blockedQuantity: sumQuantities(bloqueadosConStock.map((b) => b.quantity)),
       stockByWarehouse: stockByWarehouseRaw.map((row) => ({
         warehouseId: row.warehouseId,
         warehouseName: row.warehouseName,
